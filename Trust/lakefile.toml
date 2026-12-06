@@ -1,0 +1,6 @@
+name = "Trust"
+defaultTargets = ["Trust"]
+
+# カーネルと核心ライブラリの話なので Mathlib には頼らない
+[[lean_lib]]
+name = "Trust"
