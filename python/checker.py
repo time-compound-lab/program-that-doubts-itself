@@ -66,33 +66,24 @@ def read_expr(d):
     exprs[i] = e
 
 # ---- 2. 環境：定数の型と中身 ----
-env = {}   # 名前 → (宇宙変数, 型, 中身または None)
-rules = {}  # 再帰子の名前 → 情報
+class Env(dict):
+    def __missing__(self, n):
+        raise TypeError(f"まだ無い名前: {n}")
 
-def lps(xs):
-    return [names[x] for x in xs]
+env = Env()  # 名前 → (宇宙変数, 型, 中身または None)
+rules = {}   # 再帰子の名前 → 情報
 
-def load_env():
-    for d in decls:
-        if "inductive" in d:
-            ind = d["inductive"]
-            for t in ind["types"] + ind["ctors"]:
-                env[names[t["name"]]] = (
-                    lps(t["levelParams"]),
-                    exprs[t["type"]], None)
-            for r in ind["recs"]:
-                n = names[r["name"]]
-                env[n] = (lps(r["levelParams"]),
-                          exprs[r["type"]], None)
-                rules[n] = r
-        else:
-            k = next(iter(d))  # def・thm・axiom など
-            v = d[k]
-            val = v.get("value")
-            env[names[v["name"]]] = (
-                lps(v["levelParams"]),
-                exprs[v["type"]],
-                None if val is None else exprs[val])
+def add_const(v, val=None):
+    ups = [names[x] for x in v["levelParams"]]
+    ty = exprs[v["type"]]
+    env[names[v["name"]]] = (ups, ty, val)
+
+def add_inductive(ind):
+    for k in ("types", "ctors", "recs"):
+        for v in ind[k]:
+            add_const(v)
+    for r in ind["recs"]:
+        rules[names[r["name"]]] = r
 
 # ---- 3. 宇宙の計算 ----
 def level_value(l, s):
@@ -316,23 +307,28 @@ def abstract(e, x, depth=0):
                 abstract(e[2], x, depth + 1))
     return e
 
-# ---- 8. 宣言を一つずつ検査する ----
+# ---- 8. 一つずつ検査し、通ったら環境に足す ----
 def check_all():
     ok = True
     for d in decls:
-        k = next(iter(d))
-        if k == "inductive":
-            continue  # 帰納型は信じる（本文を参照）
+        k = next(iter(d))  # def・thm・axiom など
         v = d[k]
-        if "value" not in v:
-            print(f"公理  {names[v['name']]}")
+        if k == "inductive":
+            add_inductive(v)  # 信じる（本文を参照）
             continue
         n = names[v["name"]]
+        if "value" not in v:
+            add_const(v)
+            print(f"公理  {n}")
+            continue
         ty, val = exprs[v["type"]], exprs[v["value"]]
         try:
+            if n in env:
+                raise TypeError("同じ名前がもうある")
             sort_of(ty)
             if not is_def_eq(infer(val), ty):
                 raise TypeError("型と中身が合わない")
+            add_const(v, val)
             print(f"OK    {n}")
         except TypeError as err:
             print(f"NG    {n}: {err}")
@@ -341,5 +337,4 @@ def check_all():
 
 if __name__ == "__main__":
     read(sys.argv[1])
-    load_env()
     sys.exit(0 if check_all() else 1)
